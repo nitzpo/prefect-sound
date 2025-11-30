@@ -12,7 +12,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     // Create system notification
     chrome.notifications.create({
       type: "basic",
-      iconUrl: "icons/icon48.png",
+      iconUrl: chrome.runtime.getURL("icons/icon48.png"),
       title: message.title || "Prefect Run Update",
       message: message.message || "",
       priority: 2

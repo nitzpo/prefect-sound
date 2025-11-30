@@ -20,7 +20,7 @@
    * Log helper that respects debug setting
    */
   function log(...args) {
-    if (CONFIG.debug) {
+    if (CONFIG && CONFIG.debug) {
       console.log("[Prefect Notifier]", ...args);
     }
   }
@@ -46,7 +46,7 @@
    * Play notification sound for a given state
    */
   function playSound(state) {
-    if (!CONFIG.playSounds) return;
+    if (!CONFIG || !CONFIG.playSounds) return;
 
     const soundFile = CONFIG.stateToSound[state];
     if (!soundFile) {
@@ -69,7 +69,7 @@
    * Send notification to background script
    */
   function sendNotification(title, message) {
-    if (!CONFIG.showNotifications) return;
+    if (!CONFIG || !CONFIG.showNotifications) return;
 
     try {
       chrome.runtime.sendMessage({
@@ -92,7 +92,7 @@
     playSound(newState);
 
     // Send system notification
-    const isTerminal = CONFIG.terminalStates.includes(newState);
+    const isTerminal = CONFIG && CONFIG.terminalStates && CONFIG.terminalStates.includes(newState);
     const title = isTerminal ? `Run ${newState}` : `Run State Changed`;
     const message = `${runName}: ${oldState || "Unknown"} → ${newState}`;
     sendNotification(title, message);
@@ -106,6 +106,7 @@
       // Verify we're still on the same run page
       if (getRunIdFromUrl() !== runId) {
         log("No longer on run page, stopping poll");
+        stopMonitoring();
         return;
       }
 
@@ -137,7 +138,7 @@
         lastState = currentState;
 
         // If we've reached a terminal state, we can stop polling
-        if (CONFIG.terminalStates.includes(currentState)) {
+        if (CONFIG && CONFIG.terminalStates && CONFIG.terminalStates.includes(currentState)) {
           log(`Run reached terminal state: ${currentState}, stopping poll`);
           stopMonitoring();
         }
@@ -159,9 +160,10 @@
     checkRunStatus(runId);
 
     // Set up polling interval
+    const pollIntervalMs = (CONFIG && CONFIG.pollInterval) ? CONFIG.pollInterval : 3000;
     pollInterval = setInterval(() => {
       checkRunStatus(runId);
-    }, CONFIG.pollInterval);
+    }, pollIntervalMs);
   }
 
   /**
