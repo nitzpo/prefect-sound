@@ -6,8 +6,6 @@
  * service workers cannot play audio directly.
  */
 
-console.log("[Prefect Notifier] Background service worker loading...");
-
 // Log when the service worker starts
 console.log("[Prefect Notifier] Background service worker started");
 

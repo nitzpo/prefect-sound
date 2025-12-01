@@ -1,5 +1,6 @@
 {
-  "dependencies": {
-    "chrome-devtools-frontend": "^1.0.1550444"
-  }
+  "name": "prefect-run-notifier",
+  "version": "0.1.0",
+  "description": "Chrome extension that monitors Prefect runs and notifies on state changes",
+  "private": true
 }

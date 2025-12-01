@@ -16,9 +16,9 @@ A Chrome extension that automatically monitors Prefect flow run pages and plays 
 1. **Clone or download** this repository
 
 2. **Configure your Prefect domain(s)**:
-   
+
    Edit `manifest.json` and update the `matches` array with your Prefect instance URL(s):
-   
+
    ```json
    "content_scripts": [
      {
@@ -84,7 +84,7 @@ const CONFIG = {
 
 ## File Structure
 
-```
+```text
 prefect-sound/
 ├── manifest.json      # Extension configuration
 ├── content.js         # Main monitoring script
@@ -117,20 +117,24 @@ prefect-sound/
 ## Troubleshooting
 
 ### No sound plays
+
 - Make sure you've interacted with the tab at least once (browsers block autoplay until user interaction)
 - Check that `playSounds` is `true` in `config.js`
 - Verify the sound files exist in the `sounds/` directory
 
 ### No notifications appear
+
 - Ensure Chrome has permission to show notifications
 - Check that `showNotifications` is `true` in `config.js`
 
 ### Extension not detecting run pages
+
 - Verify your domain is correctly added to `manifest.json`
 - Make sure the URL contains `/flow-runs/` or `/runs/` followed by a UUID
 - Enable debug mode in `config.js` and check the browser console for logs
 
 ### API errors in console
+
 - The extension expects Prefect's standard API at `/api/flow_runs/{id}`
 - If your Prefect instance uses a different API path, you'll need to modify `content.js`
 
@@ -139,6 +143,7 @@ prefect-sound/
 Replace the WAV files in the `sounds/` directory with your own. Keep them small (under 50KB) for best performance. Update the file references in `config.js` if you use different filenames.
 
 **Need better sounds?** See [SOUNDS_GUIDE.md](SOUNDS_GUIDE.md) for:
+
 - Recommended free sound sources
 - How to optimize sound files
 - Conversion tips
@@ -156,4 +161,3 @@ To modify the extension:
 ## License
 
 MIT License - feel free to modify and distribute.
-
