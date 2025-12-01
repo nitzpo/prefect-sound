@@ -15,6 +15,8 @@
   let currentRunId = null;
   let pollInterval = null;
   let lastState = null;
+  let urlCheckInterval = null;
+  let lastCheckedUrl = null;
 
   // UUID regex pattern for Prefect run IDs
   const UUID_REGEX = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
@@ -270,14 +272,33 @@
   }
 
   /**
+   * Cleanup function - stops all intervals
+   */
+  function cleanup() {
+    if (pollInterval) {
+      clearInterval(pollInterval);
+      pollInterval = null;
+    }
+    if (urlCheckInterval) {
+      clearInterval(urlCheckInterval);
+      urlCheckInterval = null;
+    }
+  }
+
+  /**
    * Handle URL changes (SPA navigation)
    */
   function handleUrlChange() {
+    const currentUrl = window.location.href;
     verboseLog("handleUrlChange() called", { 
-      currentUrl: window.location.href, 
+      currentUrl, 
       pathname: window.location.pathname,
-      currentRunId 
+      currentRunId,
+      lastCheckedUrl
     });
+    
+    // Update last checked URL
+    lastCheckedUrl = currentUrl;
     
     const runId = getRunIdFromUrl();
     verboseLog("URL change handler", { runId, currentRunId });
@@ -285,14 +306,21 @@
     if (runId && runId !== currentRunId) {
       // Navigated to a (different) run page
       verboseLog("Navigated TO run page", { runId, previousRunId: currentRunId });
+      log(`Detected navigation to run page: ${runId}`);
       stopMonitoring();
       startMonitoring(runId);
     } else if (!runId && currentRunId) {
       // Navigated away from run page
       verboseLog("Navigated AWAY from run page", { previousRunId: currentRunId });
+      log("Navigated away from run page");
       stopMonitoring();
     } else if (runId === currentRunId) {
       verboseLog("Still on same run page", { runId });
+    } else if (runId && !currentRunId) {
+      // We're on a run page but not monitoring - start monitoring
+      verboseLog("On run page but not monitoring, starting", { runId });
+      log(`Starting monitoring for run: ${runId}`);
+      startMonitoring(runId);
     } else {
       verboseLog("Not on a run page and not monitoring", { runId, currentRunId });
     }
@@ -339,7 +367,64 @@
       handleUrlChange();
     });
 
-    verboseLog("Navigation detection set up");
+    // Fallback: Periodically check URL for changes (in case SPA uses different navigation)
+    // This catches navigation that doesn't trigger pushState/popState
+    lastCheckedUrl = window.location.href;
+    urlCheckInterval = setInterval(() => {
+      const currentUrl = window.location.href;
+      if (currentUrl !== lastCheckedUrl) {
+        verboseLog("URL changed (periodic check)", { 
+          oldUrl: lastCheckedUrl, 
+          newUrl: currentUrl 
+        });
+        lastCheckedUrl = currentUrl;
+        handleUrlChange();
+      }
+    }, 1000); // Check every second
+
+    // Also check when page becomes visible (user switches back to tab)
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) {
+        verboseLog("Page became visible, checking URL");
+        const currentUrl = window.location.href;
+        if (currentUrl !== lastCheckedUrl) {
+          verboseLog("URL changed while tab was hidden", { 
+            oldUrl: lastCheckedUrl, 
+            newUrl: currentUrl 
+          });
+          lastCheckedUrl = currentUrl;
+          handleUrlChange();
+        } else {
+          // Even if URL didn't change, check if we should be monitoring
+          handleUrlChange();
+        }
+      }
+    });
+
+    // Watch for DOM changes that might indicate navigation
+    // Some SPAs update the DOM without changing URL immediately
+    const domObserver = new MutationObserver(() => {
+      // Only check if we're not already monitoring or if URL might have changed
+      if (!currentRunId || window.location.href !== lastCheckedUrl) {
+        const currentUrl = window.location.href;
+        if (currentUrl !== lastCheckedUrl) {
+          verboseLog("URL changed (DOM observer)", { 
+            oldUrl: lastCheckedUrl, 
+            newUrl: currentUrl 
+          });
+          lastCheckedUrl = currentUrl;
+          handleUrlChange();
+        }
+      }
+    });
+
+    // Observe the document body for changes
+    domObserver.observe(document.body, {
+      childList: true,
+      subtree: true
+    });
+
+    verboseLog("Navigation detection set up (pushState, popState, periodic check, visibility, DOM observer)");
     log("Navigation detection set up");
   }
 
