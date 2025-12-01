@@ -94,17 +94,31 @@
     }
 
     try {
+      // Check if extension context is still valid
+      if (!chrome.runtime || !chrome.runtime.id) {
+        criticalLog("Extension context invalidated - please reload the page");
+        return;
+      }
+      
       const url = chrome.runtime.getURL(soundFile);
       verboseLog("Playing sound:", url);
       const audio = new Audio(url);
       audio.play().then(() => {
         verboseLog("Sound played successfully");
       }).catch(e => {
-        criticalLog("Audio play failed:", e.message);
-        verboseLog("Audio autoplay may be blocked - try interacting with the page first");
+        if (e.message && e.message.includes("Extension context invalidated")) {
+          criticalLog("Extension was reloaded - please reload this page to restore functionality");
+        } else {
+          criticalLog("Audio play failed:", e.message);
+          verboseLog("Audio autoplay may be blocked - try interacting with the page first");
+        }
       });
     } catch (e) {
-      criticalLog("Error creating/playing sound:", e);
+      if (e.message && e.message.includes("Extension context invalidated")) {
+        criticalLog("Extension was reloaded - please reload this page to restore functionality");
+      } else {
+        criticalLog("Error creating/playing sound:", e);
+      }
     }
   }
 
@@ -125,6 +139,12 @@
     }
 
     try {
+      // Check if extension context is still valid
+      if (!chrome.runtime || !chrome.runtime.id) {
+        criticalLog("Extension context invalidated - please reload the page");
+        return;
+      }
+      
       verboseLog("Sending message to background:", { type: "notify", title, message });
       chrome.runtime.sendMessage({
         type: "notify",
@@ -132,13 +152,22 @@
         message: message
       }, (response) => {
         if (chrome.runtime.lastError) {
-          criticalLog("Error sending notification:", chrome.runtime.lastError.message);
+          const errorMsg = chrome.runtime.lastError.message;
+          if (errorMsg && errorMsg.includes("Extension context invalidated")) {
+            criticalLog("Extension was reloaded - please reload this page to restore functionality");
+          } else {
+            criticalLog("Error sending notification:", errorMsg);
+          }
         } else {
           verboseLog("Notification sent successfully, response:", response);
         }
       });
     } catch (e) {
-      criticalLog("Error sending notification:", e);
+      if (e.message && e.message.includes("Extension context invalidated")) {
+        criticalLog("Extension was reloaded - please reload this page to restore functionality");
+      } else {
+        criticalLog("Error sending notification:", e);
+      }
     }
   }
 
