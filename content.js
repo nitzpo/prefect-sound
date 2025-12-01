@@ -8,6 +8,9 @@
 (function() {
   "use strict";
 
+  // Always log initialization (critical)
+  console.log("[Prefect Notifier] Content script loading...");
+
   // State tracking
   let currentRunId = null;
   let pollInterval = null;
@@ -15,6 +18,15 @@
 
   // UUID regex pattern for Prefect run IDs
   const UUID_REGEX = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+
+  /**
+   * Verbose log - logs detailed debugging info (configurable)
+   */
+  function verboseLog(...args) {
+    if (CONFIG && CONFIG.verboseDebug) {
+      console.log("[Prefect Notifier]", new Date().toISOString(), ...args);
+    }
+  }
 
   /**
    * Log helper that respects debug setting
@@ -26,29 +38,49 @@
   }
 
   /**
+   * Critical log - always logs (for essential errors/warnings)
+   */
+  function criticalLog(...args) {
+    console.log("[Prefect Notifier]", ...args);
+  }
+
+  /**
    * Extract run ID from current URL
    * Looks for UUID pattern in URL path segments
    */
   function getRunIdFromUrl() {
     const pathname = window.location.pathname;
+    const fullUrl = window.location.href;
+    
+    verboseLog("getRunIdFromUrl() called", { pathname, fullUrl });
     
     // Check if we're on a flow-runs or runs page
     if (!pathname.includes("/flow-runs/") && !pathname.includes("/runs/")) {
+      verboseLog("Not on a flow-runs or runs page");
       return null;
     }
 
     // Find UUID in the path
     const match = pathname.match(UUID_REGEX);
-    return match ? match[0] : null;
+    const runId = match ? match[0] : null;
+    verboseLog("Extracted run ID:", runId);
+    return runId;
   }
 
   /**
    * Play notification sound for a given state
    */
   function playSound(state) {
-    if (!CONFIG || !CONFIG.playSounds) return;
+    verboseLog("playSound() called", { state, hasConfig: !!CONFIG, playSounds: CONFIG?.playSounds });
+    
+    if (!CONFIG || !CONFIG.playSounds) {
+      verboseLog("Sounds disabled or CONFIG not available");
+      return;
+    }
 
     const soundFile = CONFIG.stateToSound[state];
+    verboseLog("Sound file for state:", { state, soundFile });
+    
     if (!soundFile) {
       log(`No sound configured for state: ${state}`);
       return;
@@ -56,12 +88,15 @@
 
     try {
       const url = chrome.runtime.getURL(soundFile);
+      verboseLog("Playing sound:", url);
       const audio = new Audio(url);
-      audio.play().catch(e => {
-        log("Audio autoplay blocked (user hasn't interacted with tab yet):", e.message);
+      audio.play().then(() => {
+        verboseLog("Sound played successfully");
+      }).catch(e => {
+        verboseLog("Audio autoplay blocked (user hasn't interacted with tab yet):", e.message, e);
       });
     } catch (e) {
-      log("Error playing sound:", e);
+      verboseLog("Error playing sound:", e);
     }
   }
 
@@ -69,16 +104,28 @@
    * Send notification to background script
    */
   function sendNotification(title, message) {
-    if (!CONFIG || !CONFIG.showNotifications) return;
+    verboseLog("sendNotification() called", { title, message, hasConfig: !!CONFIG, showNotifications: CONFIG?.showNotifications });
+    
+    if (!CONFIG || !CONFIG.showNotifications) {
+      verboseLog("Notifications disabled or CONFIG not available");
+      return;
+    }
 
     try {
+      verboseLog("Sending message to background:", { type: "notify", title, message });
       chrome.runtime.sendMessage({
         type: "notify",
         title: title,
         message: message
+      }, (response) => {
+        if (chrome.runtime.lastError) {
+          verboseLog("Error sending notification:", chrome.runtime.lastError);
+        } else {
+          verboseLog("Notification sent successfully, response:", response);
+        }
       });
     } catch (e) {
-      log("Error sending notification:", e);
+      verboseLog("Error sending notification:", e);
     }
   }
 
@@ -93,7 +140,7 @@
 
     // Send system notification
     const isTerminal = CONFIG && CONFIG.terminalStates && CONFIG.terminalStates.includes(newState);
-    const title = isTerminal ? `Run ${newState}` : `Run State Changed`;
+    const title = isTerminal ? `Prefect Run ${newState}` : `Prefect Run State Changed`;
     const message = `${runName}: ${oldState || "Unknown"} → ${newState}`;
     sendNotification(title, message);
   }
@@ -102,48 +149,69 @@
    * Poll the Prefect API for run status
    */
   async function checkRunStatus(runId) {
+    verboseLog("checkRunStatus() called", { runId, currentRunId, lastState });
+    
     try {
       // Verify we're still on the same run page
-      if (getRunIdFromUrl() !== runId) {
+      const currentUrlRunId = getRunIdFromUrl();
+      if (currentUrlRunId !== runId) {
+        verboseLog("No longer on run page", { expectedRunId: runId, currentUrlRunId });
         log("No longer on run page, stopping poll");
         stopMonitoring();
         return;
       }
 
+      // Prefect API endpoint - adjust if your instance uses a different path
+      // Common variations: /api/flow_runs/, /api/v1/flow_runs/, /api/v2/flow_runs/
       const apiUrl = `/api/flow_runs/${runId}`;
+      verboseLog("Fetching API:", apiUrl);
+      
       const response = await fetch(apiUrl, {
         headers: { "Accept": "application/json" }
       });
 
+      verboseLog("API response:", { status: response.status, ok: response.ok, statusText: response.statusText });
+
       if (!response.ok) {
+        verboseLog(`API request failed: ${response.status}`, await response.text().catch(() => "Could not read error body"));
         log(`API request failed: ${response.status}`);
         return;
       }
 
       const data = await response.json();
+      verboseLog("API data received:", data);
+      
       const currentState = data.state ? data.state.name : "Unknown";
       const runName = data.name || "Flow Run";
+      
+      verboseLog("Extracted state info:", { currentState, runName, lastState, stateObject: data.state });
 
       // First check - just store state, don't alert
       // This prevents alerting on already-finished runs when you first navigate to them
       if (lastState === null) {
         lastState = currentState;
+        verboseLog(`Initial state for "${runName}": ${currentState}`);
         log(`Initial state for "${runName}": ${currentState}`);
         return;
       }
 
       // Check for state change
       if (lastState !== currentState) {
+        verboseLog("STATE CHANGE DETECTED!", { oldState: lastState, newState: currentState, runName });
         handleStateChange(runName, lastState, currentState);
         lastState = currentState;
 
         // If we've reached a terminal state, we can stop polling
         if (CONFIG && CONFIG.terminalStates && CONFIG.terminalStates.includes(currentState)) {
+          verboseLog(`Run reached terminal state: ${currentState}, stopping poll`);
           log(`Run reached terminal state: ${currentState}, stopping poll`);
           stopMonitoring();
         }
+      } else {
+        verboseLog("No state change", { currentState, lastState });
       }
     } catch (e) {
+      verboseLog("Error polling run status:", e, e.stack);
       log("Error polling run status:", e);
     }
   }
@@ -152,32 +220,52 @@
    * Start monitoring a specific run
    */
   function startMonitoring(runId) {
+    verboseLog("startMonitoring() called", { runId, currentRunId, hasPollInterval: !!pollInterval });
     log(`Starting monitoring for run: ${runId}`);
+    
+    // Stop any existing monitoring first
+    if (pollInterval) {
+      verboseLog("Clearing existing poll interval");
+      clearInterval(pollInterval);
+      pollInterval = null;
+    }
+    
     currentRunId = runId;
     lastState = null; // Reset state tracking for new run
 
     // Immediate first check
+    verboseLog("Performing immediate first check");
     checkRunStatus(runId);
 
     // Set up polling interval
     const pollIntervalMs = (CONFIG && CONFIG.pollInterval) ? CONFIG.pollInterval : 3000;
+    verboseLog("Setting up poll interval", { pollIntervalMs, hasConfig: !!CONFIG, configPollInterval: CONFIG?.pollInterval });
     pollInterval = setInterval(() => {
+      verboseLog("Poll interval tick");
       checkRunStatus(runId);
     }, pollIntervalMs);
+    
+    verboseLog("Monitoring started", { runId, pollIntervalMs });
   }
 
   /**
    * Stop monitoring current run
    */
   function stopMonitoring() {
+    verboseLog("stopMonitoring() called", { currentRunId, hasPollInterval: !!pollInterval });
+    
     if (currentRunId) {
       log(`Stopping monitoring for run: ${currentRunId}`);
       currentRunId = null;
       lastState = null;
       if (pollInterval) {
+        verboseLog("Clearing poll interval");
         clearInterval(pollInterval);
         pollInterval = null;
       }
+      verboseLog("Monitoring stopped");
+    } else {
+      verboseLog("No monitoring to stop");
     }
   }
 
@@ -185,15 +273,28 @@
    * Handle URL changes (SPA navigation)
    */
   function handleUrlChange() {
+    verboseLog("handleUrlChange() called", { 
+      currentUrl: window.location.href, 
+      pathname: window.location.pathname,
+      currentRunId 
+    });
+    
     const runId = getRunIdFromUrl();
+    verboseLog("URL change handler", { runId, currentRunId });
 
     if (runId && runId !== currentRunId) {
       // Navigated to a (different) run page
+      verboseLog("Navigated TO run page", { runId, previousRunId: currentRunId });
       stopMonitoring();
       startMonitoring(runId);
     } else if (!runId && currentRunId) {
       // Navigated away from run page
+      verboseLog("Navigated AWAY from run page", { previousRunId: currentRunId });
       stopMonitoring();
+    } else if (runId === currentRunId) {
+      verboseLog("Still on same run page", { runId });
+    } else {
+      verboseLog("Not on a run page and not monitoring", { runId, currentRunId });
     }
   }
 
@@ -201,9 +302,17 @@
    * Set up SPA navigation detection
    */
   function setupNavigationDetection() {
+    verboseLog("setupNavigationDetection() called");
+    
     // Intercept history.pushState for SPA navigation
     const originalPushState = history.pushState;
     history.pushState = function() {
+      verboseLog("history.pushState intercepted", { 
+        state: arguments[0], 
+        title: arguments[1], 
+        url: arguments[2],
+        currentUrl: window.location.href 
+      });
       originalPushState.apply(this, arguments);
       handleUrlChange();
     };
@@ -211,13 +320,26 @@
     // Intercept history.replaceState as well
     const originalReplaceState = history.replaceState;
     history.replaceState = function() {
+      verboseLog("history.replaceState intercepted", { 
+        state: arguments[0], 
+        title: arguments[1], 
+        url: arguments[2],
+        currentUrl: window.location.href 
+      });
       originalReplaceState.apply(this, arguments);
       handleUrlChange();
     };
 
     // Listen for back/forward navigation
-    window.addEventListener("popstate", handleUrlChange);
+    window.addEventListener("popstate", (event) => {
+      verboseLog("popstate event fired", { 
+        state: event.state,
+        currentUrl: window.location.href 
+      });
+      handleUrlChange();
+    });
 
+    verboseLog("Navigation detection set up");
     log("Navigation detection set up");
   }
 
@@ -225,17 +347,58 @@
    * Initialize the content script
    */
   function init() {
-    log("Initializing on", window.location.href);
+    verboseLog("=== INITIALIZATION START ===");
+    verboseLog("Initializing on", window.location.href);
+    verboseLog("CONFIG available:", typeof CONFIG !== "undefined");
+    verboseLog("CONFIG contents:", CONFIG);
+    verboseLog("Chrome runtime available:", typeof chrome !== "undefined" && typeof chrome.runtime !== "undefined");
+    
+    if (typeof CONFIG === "undefined") {
+      criticalLog("ERROR: CONFIG is not defined! Make sure config.js loads before content.js");
+      verboseLog("CONFIG check failed - extension may not work properly");
+    } else {
+      log("CONFIG loaded successfully", {
+        pollInterval: CONFIG.pollInterval,
+        playSounds: CONFIG.playSounds,
+        showNotifications: CONFIG.showNotifications,
+        debug: CONFIG.debug,
+        verboseDebug: CONFIG.verboseDebug,
+        terminalStates: CONFIG.terminalStates
+      });
+    verboseLog("Full CONFIG:", CONFIG);
+    }
 
     // Set up navigation detection for SPA
     setupNavigationDetection();
 
     // Check if we're already on a run page
+    verboseLog("Checking initial URL state");
     handleUrlChange();
+    
+    verboseLog("=== INITIALIZATION COMPLETE ===");
+    log("Extension initialized on", window.location.href);
+    criticalLog("Prefect Notifier ready. Debug:", CONFIG?.debug, "Verbose:", CONFIG?.verboseDebug);
   }
 
   // Start the extension
-  init();
+  verboseLog("Content script executing, calling init()");
+  
+  // Wait a bit for CONFIG to be available if it's not loaded yet
+  if (typeof CONFIG === "undefined") {
+    verboseLog("CONFIG not available immediately, waiting...");
+    setTimeout(() => {
+      verboseLog("Retrying init after delay");
+      if (typeof CONFIG === "undefined") {
+        criticalLog("CRITICAL: CONFIG still not available after delay!");
+        criticalLog("Check that config.js is loaded before content.js in manifest.json");
+      } else {
+        verboseLog("CONFIG now available, initializing");
+        init();
+      }
+    }, 100);
+  } else {
+    init();
+  }
 
 })();
 

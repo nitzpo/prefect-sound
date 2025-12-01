@@ -73,8 +73,12 @@ const CONFIG = {
   showNotifications: true,
   playSounds: true,
 
-  // Debug logging
+  // Debug logging - shows important events and state changes
   debug: true,
+
+  // Verbose debug logging - shows detailed traces, API responses, and function calls
+  // Set to true for troubleshooting, false to reduce console noise
+  verboseDebug: false,
 };
 ```
 

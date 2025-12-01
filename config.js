@@ -33,5 +33,9 @@ const CONFIG = {
 
   // Debug mode - logs additional information to console
   debug: true,
+
+  // Verbose debug mode - logs very detailed information including API responses,
+  // navigation events, and function calls. Set to false to reduce console noise.
+  verboseDebug: false,
 };
 
