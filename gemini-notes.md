@@ -181,7 +181,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 1.  **Replace files:** Overwrite `manifest.json` and `monitor.js` in your folder. Delete `popup.html` and `popup.js` (you don't need them anymore).
 2.  **Reload Extension:** Go to `chrome://extensions` and hit the refresh icon on your extension.
 3.  **Done:**
-    * Open `https://prefect.infra..dev/`.
+    * Open `https://prefect...`.
     * Click on any Flow Run.
     * The extension automatically detects the ID and starts watching.
     * If you click "Dashboard" (leaving the run), it stops watching.
@@ -192,7 +192,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 If you change your hosting to `https://prefect.internal.corp/`:
 
 1.  Open `manifest.json`.
-2.  Change `https://prefect.infra..dev/*` to `https://prefect.internal.corp/*`.
+2.  Change `https://prefect*` to `https://prefect.internal.corp/*`.
 3.  Go to `chrome://extensions` and click the **Refresh** icon.
 
 ---

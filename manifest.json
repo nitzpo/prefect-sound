@@ -7,7 +7,7 @@
   "content_scripts": [
     {
       "matches": [
-        "https://prefect.infra..dev/*"
+        "https://prefect*"
       ],
       "js": ["config.js", "content.js"],
       "run_at": "document_idle"
