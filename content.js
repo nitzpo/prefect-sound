@@ -75,8 +75,13 @@
   function playSound(state) {
     verboseLog("playSound() called", { state, hasConfig: !!CONFIG, playSounds: CONFIG?.playSounds });
     
-    if (!CONFIG || !CONFIG.playSounds) {
-      verboseLog("Sounds disabled or CONFIG not available");
+    if (!CONFIG) {
+      criticalLog("ERROR: CONFIG not available in playSound()");
+      return;
+    }
+    
+    if (!CONFIG.playSounds) {
+      verboseLog("Sounds are disabled in config");
       return;
     }
 
@@ -95,10 +100,11 @@
       audio.play().then(() => {
         verboseLog("Sound played successfully");
       }).catch(e => {
-        verboseLog("Audio autoplay blocked (user hasn't interacted with tab yet):", e.message, e);
+        criticalLog("Audio play failed:", e.message);
+        verboseLog("Audio autoplay may be blocked - try interacting with the page first");
       });
     } catch (e) {
-      verboseLog("Error playing sound:", e);
+      criticalLog("Error creating/playing sound:", e);
     }
   }
 
@@ -108,8 +114,13 @@
   function sendNotification(title, message) {
     verboseLog("sendNotification() called", { title, message, hasConfig: !!CONFIG, showNotifications: CONFIG?.showNotifications });
     
-    if (!CONFIG || !CONFIG.showNotifications) {
-      verboseLog("Notifications disabled or CONFIG not available");
+    if (!CONFIG) {
+      criticalLog("ERROR: CONFIG not available in sendNotification()");
+      return;
+    }
+    
+    if (!CONFIG.showNotifications) {
+      verboseLog("Notifications are disabled in config");
       return;
     }
 
@@ -121,14 +132,30 @@
         message: message
       }, (response) => {
         if (chrome.runtime.lastError) {
-          verboseLog("Error sending notification:", chrome.runtime.lastError);
+          criticalLog("Error sending notification:", chrome.runtime.lastError.message);
         } else {
           verboseLog("Notification sent successfully, response:", response);
         }
       });
     } catch (e) {
-      verboseLog("Error sending notification:", e);
+      criticalLog("Error sending notification:", e);
     }
+  }
+
+  /**
+   * Check if a state is enabled for notifications/sounds
+   */
+  function isStateEnabled(state) {
+    if (!CONFIG || !CONFIG.enabledStates) {
+      // If enabledStates not configured, default to enabled
+      return true;
+    }
+    // Check if state is explicitly disabled
+    if (CONFIG.enabledStates.hasOwnProperty(state)) {
+      return CONFIG.enabledStates[state] === true;
+    }
+    // Default to enabled if not specified
+    return true;
   }
 
   /**
@@ -137,13 +164,21 @@
   function handleStateChange(runName, oldState, newState) {
     log(`State changed: ${oldState} → ${newState} for run "${runName}"`);
 
+    // Check if this state is enabled for notifications/sounds
+    if (!isStateEnabled(newState)) {
+      verboseLog(`State "${newState}" is disabled in config, skipping notification/sound`);
+      return;
+    }
+
     // Play sound for the new state
     playSound(newState);
 
     // Send system notification
     const isTerminal = CONFIG && CONFIG.terminalStates && CONFIG.terminalStates.includes(newState);
-    const title = isTerminal ? `Prefect Run ${newState}` : `Prefect Run State Changed`;
-    const message = `${runName}: ${oldState || "Unknown"} → ${newState}`;
+    const title = isTerminal 
+      ? `Prefect Run ${newState}: ${runName}` 
+      : `Prefect Run State Changed: ${runName}`;
+    const message = `${oldState || "Unknown"} → ${newState}`;
     sendNotification(title, message);
   }
 
