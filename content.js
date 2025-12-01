@@ -22,6 +22,42 @@
   const UUID_REGEX = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 
   /**
+   * Check if current URL matches any configured Prefect URLs
+   */
+  function isUrlAllowed() {
+    if (!CONFIG || !CONFIG.prefectUrls || CONFIG.prefectUrls.length === 0) {
+      // Default: allow if no URLs configured (backward compatibility)
+      return true;
+    }
+    
+    const currentUrl = window.location.href;
+    const currentOrigin = window.location.origin;
+    const currentHostname = window.location.hostname;
+    
+    return CONFIG.prefectUrls.some(urlPattern => {
+      // Handle wildcard patterns like "https://prefect*/*" or "https://*.prefect.io/*"
+      if (urlPattern.includes("*")) {
+        // Escape special regex characters except *
+        let pattern = urlPattern
+          .replace(/[.+?^${}()|[\]\\]/g, '\\$&') // Escape regex special chars
+          .replace(/\*/g, '.*'); // Convert * to .*
+        const regex = new RegExp("^" + pattern);
+        return regex.test(currentUrl) || regex.test(currentOrigin);
+      }
+      
+      // Handle exact URLs or prefixes
+      if (urlPattern.endsWith("/*")) {
+        // Pattern like "https://example.com/*" - match origin
+        const baseUrl = urlPattern.slice(0, -2); // Remove "/*"
+        return currentOrigin.startsWith(baseUrl) || currentUrl.startsWith(baseUrl);
+      }
+      
+      // Exact match or prefix match
+      return currentUrl.startsWith(urlPattern) || currentOrigin.startsWith(urlPattern);
+    });
+  }
+
+  /**
    * Verbose log - logs detailed debugging info (configurable)
    */
   function verboseLog(...args) {
@@ -493,6 +529,50 @@
   }
 
   /**
+   * Reload configuration from storage
+   */
+  async function reloadConfig() {
+    if (typeof chrome !== "undefined" && chrome.storage) {
+      try {
+        const result = await chrome.storage.sync.get("prefectNotifierConfig");
+        if (result.prefectNotifierConfig) {
+          // Merge with defaults (stateToSound always from DEFAULT_CONFIG)
+          const storedConfig = result.prefectNotifierConfig;
+          Object.assign(CONFIG, {
+            ...CONFIG,
+            ...storedConfig,
+            prefectUrls: storedConfig.prefectUrls || CONFIG.prefectUrls,
+            enabledStates: {
+              ...CONFIG.enabledStates,
+              ...(storedConfig.enabledStates || {}),
+            },
+            // stateToSound always comes from DEFAULT_CONFIG (not saved/loaded from storage)
+            stateToSound: CONFIG.stateToSound,
+            terminalStates: CONFIG.terminalStates,
+          });
+          log("Configuration reloaded from storage");
+          
+          // Check if URL is still allowed after config change
+          if (!isUrlAllowed()) {
+            log("Current URL no longer matches configured Prefect URLs, stopping monitoring");
+            stopMonitoring();
+            return;
+          }
+          
+          // Update poll interval if monitoring is active
+          if (pollInterval && currentRunId) {
+            const pollIntervalMs = CONFIG.pollInterval || 3000;
+            stopMonitoring();
+            startMonitoring(currentRunId);
+          }
+        }
+      } catch (error) {
+        criticalLog("Error reloading config:", error);
+      }
+    }
+  }
+
+  /**
    * Initialize the content script
    */
   function init() {
@@ -505,28 +585,92 @@
     if (typeof CONFIG === "undefined") {
       criticalLog("ERROR: CONFIG is not defined! Make sure config.js loads before content.js");
       verboseLog("CONFIG check failed - extension may not work properly");
-    } else {
+      return; // Don't continue if config is not available
+    }
+    
+    // Set up event listeners first (before URL check) so we can handle config loading
+    let configLoaded = false;
+    let initCompleted = false;
+    
+    function tryInitialize() {
+      // Check if current URL is allowed
+      if (!isUrlAllowed()) {
+        if (configLoaded || initCompleted) {
+          // Only log if we've already tried once or config is loaded
+          verboseLog("Current URL does not match configured Prefect URLs, extension disabled");
+          log("Extension disabled: Current URL does not match any configured Prefect URLs");
+        }
+        return false; // Don't initialize if URL is not allowed
+      }
+      
+      if (initCompleted) {
+        return true; // Already initialized
+      }
+      
       log("CONFIG loaded successfully", {
         pollInterval: CONFIG.pollInterval,
         playSounds: CONFIG.playSounds,
         showNotifications: CONFIG.showNotifications,
         debug: CONFIG.debug,
         verboseDebug: CONFIG.verboseDebug,
-        terminalStates: CONFIG.terminalStates
+        terminalStates: CONFIG.terminalStates,
+        prefectUrls: CONFIG.prefectUrls
       });
-    verboseLog("Full CONFIG:", CONFIG);
+      verboseLog("Full CONFIG:", CONFIG);
+
+      // Set up navigation detection for SPA
+      setupNavigationDetection();
+
+      // Check if we're already on a run page
+      verboseLog("Checking initial URL state");
+      handleUrlChange();
+      
+      verboseLog("=== INITIALIZATION COMPLETE ===");
+      log("Extension initialized on", window.location.href);
+      criticalLog("Prefect Notifier ready. Debug:", CONFIG?.debug, "Verbose:", CONFIG?.verboseDebug);
+      
+      initCompleted = true;
+      return true;
     }
-
-    // Set up navigation detection for SPA
-    setupNavigationDetection();
-
-    // Check if we're already on a run page
-    verboseLog("Checking initial URL state");
-    handleUrlChange();
     
-    verboseLog("=== INITIALIZATION COMPLETE ===");
-    log("Extension initialized on", window.location.href);
-    criticalLog("Prefect Notifier ready. Debug:", CONFIG?.debug, "Verbose:", CONFIG?.verboseDebug);
+    // Try to initialize with current config (may be defaults)
+    tryInitialize();
+    
+    // Wait for config to be ready from storage (if available)
+    if (typeof window !== "undefined") {
+      window.addEventListener("prefectNotifierConfigReady", () => {
+        configLoaded = true;
+        log("Configuration ready from storage");
+        
+        // Re-check URL with loaded config
+        if (!isUrlAllowed()) {
+          log("Current URL does not match configured Prefect URLs after config load");
+          if (initCompleted) {
+            // Stop monitoring if we were already running
+            stopMonitoring();
+          }
+          return;
+        }
+        
+        // If we haven't initialized yet, try now
+        if (!initCompleted) {
+          tryInitialize();
+        } else {
+          // Restart monitoring if active to apply new config
+          if (currentRunId) {
+            const runId = currentRunId;
+            stopMonitoring();
+            startMonitoring(runId);
+          }
+        }
+      });
+      
+      // Listen for config updates
+      window.addEventListener("prefectNotifierConfigUpdated", () => {
+        log("Configuration updated, reloading...");
+        reloadConfig();
+      });
+    }
   }
 
   // Start the extension

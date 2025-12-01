@@ -3,11 +3,12 @@
   "name": "Prefect Run Notifier",
   "version": "0.1.0",
   "description": "Monitors Prefect runs and notifies on state changes with sounds and system notifications",
-  "permissions": ["notifications"],
+  "permissions": ["notifications", "storage", "tabs"],
   "content_scripts": [
     {
       "matches": [
-        "https://prefect*"
+        "https://*/*",
+        "http://*/*"
       ],
       "js": ["config.js", "content.js"],
       "run_at": "document_idle"
@@ -26,6 +27,7 @@
     "16": "icons/icon16.png",
     "48": "icons/icon48.png",
     "128": "icons/icon128.png"
-  }
+  },
+  "options_page": "options.html"
 }
 

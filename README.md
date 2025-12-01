@@ -15,21 +15,14 @@ A Chrome extension that automatically monitors Prefect flow run pages and plays 
 
 1. **Clone or download** this repository
 
-2. **Configure your Prefect domain(s)**:
+2. **Configure your Prefect domain(s)** (Recommended):
 
-   Edit `manifest.json` and update the `matches` array with your Prefect instance URL(s):
-
-   ```json
-   "content_scripts": [
-     {
-       "matches": [
-         "https://your-prefect-domain.com/*",
-         "https://another-prefect-instance.com/*"
-       ],
-       ...
-     }
-   ]
-   ```
+   The extension injects on all pages but only activates on configured Prefect URLs. By default, it's configured to match `https://prefect*/*`. To customize:
+   - Right-click the extension icon → **Options**
+   - Add your Prefect instance URLs in the "Prefect URLs" section
+   - URLs can be patterns with wildcards (e.g., `https://prefect*/*`) or full URLs (e.g., `https://your-prefect-instance.com`)
+   
+   **Note**: The manifest uses broad match patterns (`https://*/*`, `http://*/*`) to inject the script, but the extension only runs on pages matching your configured Prefect URLs.
 
 3. **Load the extension in Chrome**:
    - Open Chrome and navigate to `chrome://extensions/`
@@ -54,7 +47,28 @@ Each tab monitors independently. You can have multiple run pages open and each w
 
 ## Configuration
 
-Edit `config.js` to customize behavior:
+### Using the Options Page (Recommended)
+
+You can configure the extension through the browser options page:
+
+1. **Right-click the extension icon** in Chrome's toolbar and select **Options**, OR
+2. Go to `chrome://extensions/`, find "Prefect Run Notifier", and click **Options**
+
+The options page allows you to configure:
+- **Prefect URLs**: Add or remove Prefect instance URLs to monitor (supports wildcards like `https://prefect*/*`)
+- **Poll Interval**: How often to check for status updates (in milliseconds)
+- **Play Sounds**: Enable/disable notification sounds
+- **Show Notifications**: Enable/disable system notifications
+- **Debug Settings**: Enable debug or verbose debug logging
+- **State Notifications**: Enable/disable notifications for specific run states
+
+**Note**: Sound file mappings (which WAV file plays for each state) are configured in `config.js` and cannot be changed through the options page.
+
+Settings are saved automatically and apply to all Prefect tabs. You may need to reload Prefect pages for some changes to take effect.
+
+### Manual Configuration (Advanced)
+
+You can still edit `config.js` directly for advanced configuration. Note that settings saved via the options page will override manual edits to `config.js`.
 
 ```javascript
 const CONFIG = {
@@ -89,7 +103,9 @@ prefect-sound/
 ├── manifest.json      # Extension configuration
 ├── content.js         # Main monitoring script
 ├── background.js      # Service worker for notifications
-├── config.js          # User configuration
+├── config.js          # Configuration loader (loads from storage)
+├── options.html       # Options page UI
+├── options.js         # Options page logic
 ├── sounds/            # Notification sounds
 │   ├── success.wav
 │   ├── failure.wav
