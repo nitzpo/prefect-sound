@@ -138,6 +138,12 @@ prefect-sound/
 
 Replace the WAV files in the `sounds/` directory with your own. Keep them small (under 50KB) for best performance. Update the file references in `config.js` if you use different filenames.
 
+**Need better sounds?** See [SOUNDS_GUIDE.md](SOUNDS_GUIDE.md) for:
+- Recommended free sound sources
+- How to optimize sound files
+- Conversion tips
+- Suggested sound types for each state
+
 ## Development
 
 To modify the extension:
